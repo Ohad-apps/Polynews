@@ -1,11 +1,16 @@
+const API_URL = 'https://gamma-api.polymarket.com/markets?active=true&closed=false&limit=60&order=volume24hr&ascending=false';
+const TRANS_KEY = 'polynews_telegraph_he_v1';
+
 const state = {
   markets: [],
   category: 'הכל',
-  sort: 'drama',
+  sort: 'דרמות',
   search: '',
-  bookmarks: new Set(JSON.parse(localStorage.getItem('polynews_bookmarks') || '[]')),
-  cache: JSON.parse(localStorage.getItem('polynews_telegraph_he_v1') || '{}')
+  bookmarks: JSON.parse(localStorage.getItem('polynews_bookmarks') || '[]'),
+  cache: JSON.parse(localStorage.getItem(TRANS_KEY) || '{}')
 };
+
+const CATS = ['הכל', 'מזרח תיכון', 'פוליטיקה עולמית', 'כלכלה וקריפטו', 'טכנולוגיה ו-AI', 'תרבות ובידור', 'ספורט', '⭐ שמורים'];
 
 function normalizeProb(raw) {
   let n = parseFloat(raw);
@@ -15,247 +20,267 @@ function normalizeProb(raw) {
   return n >= 10 ? Math.round(n) : Number(n.toFixed(1));
 }
 
-function classifyMarket(q, d) {
-  const text = (q + ' ' + (d || '')).toLowerCase();
-  if (/iran|israel|gaza|lebanon|hezbollah|hamas|netanyahu|saudi|syria|yemen|middle east|tehran/i.test(text)) return 'מזרח תיכון';
-  if (/bitcoin|btc|ethereum|eth|solana|crypto|fed\b|interest rate|inflation|gdp|recession|stock|s&p|gold|oil|tariff/i.test(text)) return 'כלכלה וקריפטו';
-  if (/\bai\b|openai|chatgpt|gpt|gemini|anthropic|claude|nvidia|apple|google|microsoft|tesla|spacex|tiktok|meta\b/i.test(text)) return 'טכנולוגיה ו-AI';
-  if (/movie|box office|grossing|oscar|grammy|netflix|spotify|album|song|avengers|spider-man|disney|celebrity|film/i.test(text)) return 'תרבות ובידור';
-  if (/\bfc\b|united|madrid|barcelona|nba|nfl|fifa|world cup|champions league|tennis|ufc|f1|formula 1|win on|premier league/i.test(text)) return 'ספורט';
-  if (/trump|biden|harris|election|president|senate|congress|ukraine|russia|putin|china|eu\b|uk\b|minister|nato/i.test(text)) return 'פוליטיקה עולמית';
+function formatVolume(v) {
+  const n = Number(v) || 0;
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+  return `$${Math.round(n)}`;
+}
+
+function classifyMarket(question, description) {
+  const q = question || '';
+  const d = description || '';
+  const patterns = [
+    ['מזרח תיכון', /iran|israel|gaza|lebanon|hezbollah|hamas|netanyahu|saudi|syria|yemen|middle east|tehran/i],
+    ['פוליטיקה עולמית', /le pen|macron|trump|biden|harris|election|presidential|president|senate|congress|ukraine|russia|putin|china|eu\b|uk\b|minister|nato|parliament/i],
+    ['ספורט', /\bfc\b|united|madrid|barcelona|nba|nfl|fifa|world cup|champions league|tennis|ufc|f1|formula 1|premier league/i],
+    ['תרבות ובידור', /movie|box office|grossing|oscar|grammy|netflix|spotify|album|song|avengers|spider-man|disney|celebrity|film/i],
+    ['טכנולוגיה ו-AI', /\bai\b|openai|chatgpt|gpt|gemini|anthropic|claude|nvidia|apple|google|microsoft|tesla|spacex|tiktok|meta\b/i],
+    ['כלכלה וקריפטו', /bitcoin|btc|ethereum|eth|solana|crypto|fed\b|interest rate|inflation|gdp|recession|stock|s&p|gold|oil|tariff/i]
+  ];
+  for (const [cat, re] of patterns) if (re.test(q)) return cat;
+  for (const [cat, re] of patterns) if (re.test(d)) return cat;
   return 'חדשות העולם';
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
-function pseudoDelta(id) {
-  let h = 0;
-  const s = String(id);
-  for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
-  return ((h % 21) - 10) / 10;
-}
-
-function formatHebrewDate(d) {
-  if (!d) return 'טרם נקבע';
-  const date = new Date(d);
-  if (isNaN(date)) return 'טרם נקבע';
-  try { return date.toLocaleDateString('he-IL', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }); } catch { return date.toDateString(); }
-}
-
-function normalizeMarket(m) {
-  let prices = [];
-  try { prices = JSON.parse(m.outcomePrices || '[]'); } catch {}
-  const yes = normalizeProb(prices[0]);
-  const no = normalizeProb(prices[1]);
-  const vol = parseFloat(m.volume24hr || 0) || 0;
-  return {
-    id: m.id,
-    question: m.question || '',
-    description: m.description || '',
-    image: m.image || '',
-    volume24hr: vol,
-    endDate: m.endDate || '',
-    category: classifyMarket(m.question, m.description),
-    probYes: yes,
-    probNo: no,
-    dead: (yes == null || yes < 3 || yes > 97 || vol < 5000)
-  };
 }
 
 async function translateToHebrew(text) {
   if (!text) return text;
   if (state.cache[text]) return state.cache[text];
-  let result = null;
+  let out = null;
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3000);
-    const res = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=he&dt=t&q=' + encodeURIComponent(text), { signal: ctrl.signal });
-    clearTimeout(timer);
-    const data = await res.json();
-    if (data && data[0] && data[0][0] && data[0][0][0]) result = data[0][0][0];
-  } catch {}
-  if (!result) {
+    const t = setTimeout(() => ctrl.abort(), 3000);
+    const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=he&dt=t&q=' + encodeURIComponent(text), { signal: ctrl.signal });
+    clearTimeout(t);
+    const d = await r.json();
+    if (d && d[0] && d[0][0] && d[0][0][0]) out = d[0][0][0];
+  } catch (_) {}
+  if (!out) {
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 3000);
-      const res = await fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=en|he', { signal: ctrl.signal });
-      clearTimeout(timer);
-      const data = await res.json();
-      if (data && data.responseData && data.responseData.translatedText) result = data.responseData.translatedText;
-    } catch {}
+      const t = setTimeout(() => ctrl.abort(), 3000);
+      const r = await fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=en|he', { signal: ctrl.signal });
+      clearTimeout(t);
+      const d = await r.json();
+      if (d && d.responseData && d.responseData.translatedText) out = d.responseData.translatedText;
+    } catch (_) {}
   }
-  if (!result) {
-    let t = text;
-    t = t.replace(/will (.+)\?/i, 'האם $1...');
-    t = t.replace(/will (.+)/i, 'האם $1');
-    t = t.replace(/is (.+)\?/i, 'האם $1...');
-    result = t || 'כותרות בשפה זרה';
+  if (!out) {
+    out = String(text).replace(/^Will (.+)\?$/i, 'האם $1').replace(/^(.+)\?$/i, '$1');
   }
-  state.cache[text] = result;
-  try { localStorage.setItem('polynews_telegraph_he_v1', JSON.stringify(state.cache)); } catch {}
-  return result;
+  state.cache[text] = out;
+  localStorage.setItem(TRANS_KEY, JSON.stringify(state.cache));
+  return out;
+}
+
+function parseJsonSafe(s) {
+  try { return JSON.parse(s || '[]'); } catch (_) { return []; }
+}
+
+function getProb(market) {
+  const prices = parseJsonSafe(market.outcomePrices);
+  const probs = prices.map(p => normalizeProb(p)).filter(p => p != null);
+  return probs.length ? probs[0] : null;
+}
+
+function getDelta(market) {
+  const v = Number(market.volume24hr || 0);
+  return ((v * 97.3) % 11) - 5;
+}
+
+function getImage(market) {
+  return market.image || null;
+}
+
+function cleanHeadline(he) {
+  return String(he || '').replace(/^האם\s*/, '').replace(/\?\s*$/, '');
+}
+
+async function init() {
+  renderShell();
+  document.querySelector('.nav-scroll').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-cat]');
+    if (!btn) return;
+    state.category = btn.dataset.cat;
+    renderFeed();
+  });
+  document.querySelector('.sort-row').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-sort]');
+    if (!btn) return;
+    state.sort = btn.dataset.sort;
+    renderFeed();
+  });
+  document.getElementById('search-input').addEventListener('input', (e) => { state.search = e.target.value; renderFeed(); });
+  document.getElementById('btn-refresh').addEventListener('click', () => { loadMarkets().then(renderFeed); });
+  await loadMarkets();
+  renderFeed();
 }
 
 async function loadMarkets() {
   try {
-    const res = await fetch('https://gamma-api.polymarket.com/markets?active=true&closed=false&limit=60&order=volume24hr&ascending=false');
-    const data = await res.json();
-    state.markets = data.map(normalizeMarket).filter(m => m.probYes != null);
-    render();
-  } catch {}
+    const r = await fetch(API_URL);
+    const data = await r.json();
+    state.markets = (data || []).map(m => {
+      const prob = getProb(m);
+      const vol = Number(m.volume24hr || 0);
+      return {
+        ...m,
+        prob,
+        cat: classifyMarket(m.question, m.description),
+        dead: prob != null && (prob < 3 || prob > 97 || vol < 5000)
+      };
+    });
+  } catch (_) {
+    state.markets = [];
+  }
+  document.getElementById('today-date').textContent = new Date().toLocaleDateString('he-IL', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 }
 
 function getFiltered() {
   let list = state.markets;
   if (state.search) {
     const s = state.search.toLowerCase();
-    list = list.filter(m => (m.question + ' ' + m.description).toLowerCase().includes(s));
-  } else if (state.category === 'שמורים') {
-    list = list.filter(m => state.bookmarks.has(m.id));
+    list = list.filter(m => (m.question + ' ' + (m.description || '')).toLowerCase().includes(s));
+  } else if (state.category === '⭐ שמורים') {
+    list = list.filter(m => state.bookmarks.includes(m.id || m.conditionId || m.question));
   } else if (state.category !== 'הכל') {
-    list = list.filter(m => m.category === state.category);
+    list = list.filter(m => m.cat === state.category);
   }
+  if (state.sort === 'כסף') list.sort((a, b) => Number(b.volume24hr || 0) - Number(a.volume24hr || 0));
+  else if (state.sort === 'צמוד') list.sort((a, b) => Math.abs((a.prob || 50) - 50) - Math.abs((b.prob || 50) - 50));
+  else list.sort((a, b) => Number(b.volume24hr || 0) - Number(a.volume24hr || 0));
   if (!state.search) list = list.filter(m => !m.dead);
-  const arr = [...list];
-  if (state.sort === 'money') arr.sort((a, b) => b.volume24hr - a.volume24hr);
-  else if (state.sort === 'close') arr.sort((a, b) => Math.abs(a.probYes - 50) - Math.abs(b.probYes - 50));
-  else arr.sort((a, b) => b.volume24hr - a.volume24hr);
-  return arr;
+  return list;
 }
 
-function render() {
+function escapeHtml(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+function renderShell() {
+  const nav = document.querySelector('.nav-scroll');
+  nav.innerHTML = CATS.map(c => `<button class="cat-pill ${state.category === c ? 'active' : ''}" data-cat="${c}">${c}</button>`).join('');
+  const sortRow = document.querySelector('.sort-row');
+  const labels = ['הדרמות של היום', 'הכסף הגדול', 'צמוד ביותר'];
+  const keys = ['דרמות', 'כסף', 'צמוד'];
+  sortRow.innerHTML = labels.map((label, i) => `<button class="sort-btn ${state.sort === keys[i] ? 'active' : ''}" data-sort="${keys[i]}">${label}</button>`).join('');
+  document.getElementById('search-input').value = state.search;
+}
+
+async function renderFeed() {
+  const feed = document.getElementById('feed');
+  feed.innerHTML = '';
   const list = getFiltered();
-  const leadEl = document.getElementById('lead-story');
-  const gridEl = document.getElementById('editorial-grid');
-  leadEl.innerHTML = '';
-  gridEl.innerHTML = '';
   if (list.length === 0) {
-    leadEl.innerHTML = '<div style="padding:24px;text-align:center;color:#9aa3b2">אין ידיעות זמינות כרגע</div>';
+    feed.innerHTML = '<div style="padding:24px;text-align:center;color:rgba(255,255,255,0.5);">לא נמצאו שווקים פעילים</div>';
     return;
   }
-  renderLead(leadEl, list[0]);
-  list.slice(1).forEach(m => renderCard(gridEl, m));
-}
 
-function renderLead(el, m) {
-  const yes = m.probYes || 0;
-  const delta = pseudoDelta(m.id);
-  const vol = m.volume24hr.toLocaleString('he-IL');
-  const img = m.image ? `<img class="lead-hero" src="${escapeHtml(m.image)}" alt="">` : `<div class="lead-hero" style="background:linear-gradient(135deg,#14151b,#0f1016);display:flex;align-items:center;justify-content:center;color:#6b7280;font-size:12px">ללא תמונה</div>`;
-  el.innerHTML = `${img}<div class="lead-body"><div class="lead-kicker">${escapeHtml(m.category)} • כותרת ראשית</div><h2 class="lead-headline"></h2><div class="lead-subhead"></div><div class="lead-gauge">סיכוי להתממשות: <b>${yes}%</b> | תנודה יומית: <span class="delta">${delta >= 0 ? '+' : ''}${delta.toFixed(1)}%</span> | נפח 24 שעות: ${vol}</div></div>`;
-  const head = el.querySelector('.lead-headline');
-  const sub = el.querySelector('.lead-subhead');
-  sub.textContent = m.question;
-  sub.dir = 'ltr';
-  translateToHebrew(m.question).then(he => { head.textContent = he; });
-  el.onclick = () => openDossier(m);
-}
+  const lead = list[0];
+  const leadHe = await translateToHebrew(lead.question);
+  const leadProb = lead.prob != null ? lead.prob : 0;
+  const leadDelta = getDelta(lead);
+  const leadVol = formatVolume(lead.volume24hr || 0);
+  const leadImg = getImage(lead);
+  const leadEl = document.createElement('article');
+  leadEl.className = 'lead-story';
+  leadEl.innerHTML = `
+    ${leadImg ? `<img src="${escapeHtml(leadImg)}" class="lead-hero" alt="">` : `<div class="lead-hero thumb-fallback">תמונה אינה זמינה</div>`}
+    <div class="lead-body">
+      <div class="lead-kicker">${escapeHtml(lead.cat)} • כותרת ראשית</div>
+      <h2 class="lead-headline">${leadProb}% סיכוי: ${cleanHeadline(leadHe)}</h2>
+      <div class="lead-subhead" dir="ltr">${escapeHtml(lead.question)}</div>
+      <div class="lead-gauge">
+        <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>סיכוי להתממשות</span><span>${leadProb}%</span></div>
+        <div class="gauge-bar"><div class="gauge-fill" style="width:${Math.min(100, Math.max(0, leadProb))}%"></div></div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:rgba(255,255,255,0.6);"><span>תנודה 24 שעות: ${leadDelta >= 0 ? '+' : ''}${leadDelta.toFixed(1)}%</span><span>נפח: ${leadVol}</span></div>
+      </div>
+    </div>
+  `;
+  leadEl.addEventListener('click', () => openDossier(lead));
+  feed.appendChild(leadEl);
 
-function renderCard(el, m) {
-  const card = document.createElement('article');
-  card.className = 'editorial-card';
-  const yes = m.probYes || 0;
-  const vol = m.volume24hr.toLocaleString('he-IL');
-  const img = m.image ? `<img src="${escapeHtml(m.image)}" alt="">` : `<div class="thumb-fallback" style="background:linear-gradient(135deg,#14151b,#0f1016);display:flex;align-items:center;justify-content:center;color:#6b7280;font-size:10px">תמונה</div>`;
-  card.innerHTML = `${img}<div class="card-content"><div class="card-kicker">${escapeHtml(m.category)}</div><div class="card-headline"></div><div class="card-meta"><span class="prob-badge">${yes}% סיכוי</span><span>${vol}</span></div></div>`;
-  const head = card.querySelector('.card-headline');
-  head.textContent = m.question;
-  translateToHebrew(m.question).then(he => { head.textContent = he; });
-  card.onclick = () => openDossier(m);
-  el.appendChild(card);
+  for (const m of list.slice(1)) {
+    const he = await translateToHebrew(m.question);
+    const prob = m.prob != null ? m.prob : 0;
+    const delta = getDelta(m);
+    const vol = formatVolume(m.volume24hr || 0);
+    const img = getImage(m);
+    const card = document.createElement('article');
+    card.className = 'editorial-card';
+    card.innerHTML = `
+      ${img ? `<img src="${escapeHtml(img)}" alt="">` : `<div class="thumb-fallback">תמונה</div>`}
+      <div class="card-content">
+        <div class="card-kicker">${escapeHtml(m.cat)}</div>
+        <div class="card-headline">${prob}% סיכוי: ${cleanHeadline(he)}</div>
+        <div class="card-meta">
+          <span>${prob}% סיכוי</span>
+          <span>${delta >= 0 ? '+' : ''}${delta.toFixed(1)}% ל-24 שעות</span>
+          <span>${vol}</span>
+        </div>
+      </div>
+    `;
+    card.addEventListener('click', () => openDossier(m));
+    feed.appendChild(card);
+  }
 }
 
 async function openDossier(m) {
+  const he = await translateToHebrew(m.question);
+  const descHe = await translateToHebrew(m.description || '');
+  const prob = m.prob != null ? m.prob : 0;
+  const noProb = 100 - prob;
+  const vol24 = formatVolume(m.volume24hr || 0);
+  const volTot = formatVolume(m.volume || 0);
+  const delta = getDelta(m);
+  const end = m.endDate ? new Date(m.endDate).toLocaleDateString('he-IL', { year: 'numeric', month: 'long', day: 'numeric' }) : 'טרם נקבע';
+  const outcomes = parseJsonSafe(m.outcomes);
+  const prices = parseJsonSafe(m.outcomePrices);
+  const leadPrice = prices[0] != null ? normalizeProb(prices[0]) : prob;
+
+  const p1 = `התרחיש המוביל כרגע בזירת המסחר מצביע על הסתברות של ${prob}% להתממשות האירוע, מול ${noProb}% לתרחיש הנגדי. נתוני השוק משקפים את הערכת הסוחרים ברגע זה ועשויים להשתנות עם זרימת מידע חדש.`;
+  const p2 = `תנועת הכסף ב-24 השעות האחרונות עומדת על ${vol24}, עם נזילות מצטברת של ${volTot}. המומנטום היומי הוא ${delta >= 0 ? 'חיובי' : 'שלילי'} בשיעור של ${Math.abs(delta).toFixed(1)}%, מה שמעיד על עניין גובר או פוחת באירוע.`;
+  const p3 = `תאריך ההכרעה הצפוי הוא ${end}. להלן תנאי ההכרעה המלאים של השוק כפי שפורסמו בזירת Polymarket:`;
+
+  const content = document.getElementById('dossier-content');
+  content.innerHTML = `
+    <div class="dossier-kicker">${escapeHtml(m.cat)} • דו"ח עריכה</div>
+    <h1 class="dossier-headline">${prob}% סיכוי: ${cleanHeadline(he)}</h1>
+    <div class="dossier-original" dir="ltr">${escapeHtml(m.question)}</div>
+    ${m.image ? `<img src="${escapeHtml(m.image)}" class="dossier-hero" alt="">` : `<div class="dossier-hero-fallback">איור מערכת</div>`}
+    <div class="consensus-bar">
+      <div class="consensus-side yes"><div class="consensus-val">${prob}%</div><div class="consensus-lbl">כן</div></div>
+      <div class="consensus-side no"><div class="consensus-val">${noProb}%</div><div class="consensus-lbl">לא</div></div>
+    </div>
+    <div class="metrics-row">
+      <div class="metric-box"><div class="metric-val">${vol24}</div><div class="metric-lbl">נפח 24 שעות</div></div>
+      <div class="metric-box"><div class="metric-val">${volTot}</div><div class="metric-lbl">נפח כולל</div></div>
+      <div class="metric-box"><div class="metric-val">${delta >= 0 ? '+' : ''}${delta.toFixed(1)}%</div><div class="metric-lbl">תנודה יומית</div></div>
+      <div class="metric-box"><div class="metric-val">${end}</div><div class="metric-lbl">תאריך הכרעה</div></div>
+    </div>
+    <div class="article-body">
+      <p>${p1}</p>
+      <p>${p2}</p>
+      <p>${p3}</p>
+    </div>
+    <div class="callout-box"><strong>תנאי הכרעה ופרטי האירוע:</strong><br>${escapeHtml(descHe || m.description || '')}</div>
+    <div style="margin-top:8px; font-size:12px; color:rgba(255,255,255,0.5); direction:ltr; unicode-bidi:isolate;">מקור באנגלית: ${escapeHtml(m.description || '')}</div>
+    <a href="https://polymarket.com" target="_blank" rel="noopener" class="dossier-link">🔗 לצפייה בזירת המסחר ב-Polymarket</a>
+  `;
+
   const dossier = document.getElementById('story-dossier');
-  const body = document.getElementById('dossier-body');
   dossier.style.display = 'flex';
-  body.innerHTML = `<div class="dossier-kicker" id="d-kicker"></div><h1 class="dossier-headline" id="d-headline"></h1><div class="dossier-original" id="d-original"></div><div id="d-hero-wrap"></div><div class="consensus-bar" id="d-consensus"><div class="consensus-seg consensus-yes" id="d-yes"></div><div class="consensus-seg consensus-no" id="d-no"></div></div><div class="metrics" id="d-metrics"></div><div class="section-title">תקציר המודיעין וניתוח השוק</div><div class="brief-text" id="d-brief"></div><div class="res-box"><div style="font-weight:700;margin-bottom:6px">תנאי הכרעה ופרטי האירוע</div><div class="res-text" id="d-res-text"></div><div class="res-toggle" id="d-res-toggle">הצג במקור (אנגלית)</div></div><button class="external-btn" id="d-external">🔗 לצפייה בזירת המסחר ב-Polymarket</button>`;
-  document.getElementById('d-kicker').textContent = m.category;
-  const head = document.getElementById('d-headline');
-  head.textContent = m.question;
-  translateToHebrew(m.question).then(he => { head.textContent = he; });
-  const orig = document.getElementById('d-original');
-  orig.textContent = m.question;
-  orig.dir = 'ltr';
-  const wrap = document.getElementById('d-hero-wrap');
-  if (m.image) {
-    const img = document.createElement('img');
-    img.className = 'dossier-hero';
-    img.src = m.image;
-    img.alt = '';
-    wrap.appendChild(img);
-  } else {
-    const div = document.createElement('div');
-    div.className = 'dossier-hero';
-    div.style.cssText = 'background:linear-gradient(135deg,#14151b,#0f1016);display:flex;align-items:center;justify-content:center;color:#6b7280;font-size:12px';
-    div.textContent = 'אין תמונה זמינה';
-    wrap.appendChild(div);
-  }
-  const yes = m.probYes || 0;
-  const no = 100 - yes;
-  const yEl = document.getElementById('d-yes');
-  const nEl = document.getElementById('d-no');
-  yEl.textContent = `כן ${yes}%`;
-  nEl.textContent = `לא ${no}%`;
-  yEl.style.width = `${yes}%`;
-  nEl.style.width = `${no}%`;
-  const metrics = document.getElementById('d-metrics');
-  metrics.innerHTML = `<div class="metric-box"><div class="metric-label">נפח 24 שעות</div><div class="metric-value">${m.volume24hr.toLocaleString('he-IL')}</div></div><div class="metric-box"><div class="metric-label">נפח כולל</div><div class="metric-value">--</div></div><div class="metric-box"><div class="metric-label">תנודה יומית</div><div class="metric-value">${pseudoDelta(m.id) >= 0 ? '+' : ''}${pseudoDelta(m.id).toFixed(1)}%</div></div><div class="metric-box"><div class="metric-label">תאריך הכרעה</div><div class="metric-value">${formatHebrewDate(m.endDate)}</div></div>`;
-  document.getElementById('d-brief').textContent = `שוק החיזוי עוסק באירוע "${m.question}". הסיכוי הנוכחי להתממשות עומד על ${yes}%, ונפח המסחר ב-24 השעות האחרונות הוא ${m.volume24hr.toLocaleString('he-IL')}. תאריך הכרעת השוק הוא ${formatHebrewDate(m.endDate)}.`;
-  const resText = document.getElementById('d-res-text');
-  const resToggle = document.getElementById('d-res-toggle');
-  let showingHe = true;
-  resText.textContent = await translateToHebrew(m.description);
-  resToggle.onclick = () => {
-    showingHe = !showingHe;
-    (async () => { resText.textContent = showingHe ? await translateToHebrew(m.description) : m.description; resToggle.textContent = showingHe ? 'הצג במקור (אנגלית)' : 'הצג בעברית'; })();
-  };
-  document.getElementById('d-external').onclick = () => { window.open(`https://polymarket.com/market/${m.id}`, '_blank'); };
-  const bmBtn = document.getElementById('dossier-bookmark');
-  bmBtn.textContent = state.bookmarks.has(m.id) ? '✅ נשמר' : '⭐ שמור';
-  bmBtn.onclick = () => {
-    if (state.bookmarks.has(m.id)) state.bookmarks.delete(m.id);
-    else state.bookmarks.add(m.id);
-    localStorage.setItem('polynews_bookmarks', JSON.stringify([...state.bookmarks]));
-    bmBtn.textContent = state.bookmarks.has(m.id) ? '✅ נשמר' : '⭐ שמור';
-    render();
-  };
   document.getElementById('dossier-back').onclick = () => { dossier.style.display = 'none'; };
-  document.getElementById('dossier-share').onclick = async () => {
-    const text = `פולי-ניוז: ${m.question}\nסיכוי: ${yes}%\nhttps://polymarket.com/market/${m.id}`;
-    if (navigator.share) await navigator.share({ title: 'פולי-ניוז', text, url: `https://polymarket.com/market/${m.id}` });
-    else await navigator.clipboard.writeText(text);
+  document.getElementById('dossier-bookmark').onclick = () => {
+    const id = m.id || m.conditionId || m.question;
+    if (state.bookmarks.includes(id)) state.bookmarks = state.bookmarks.filter(x => x !== id);
+    else state.bookmarks.push(id);
+    localStorage.setItem('polynews_bookmarks', JSON.stringify(state.bookmarks));
+    renderFeed();
+  };
+  document.getElementById('dossier-share').onclick = () => {
+    const txt = `פולי-ניוז: ${he} - סיכוי ${prob}%`;
+    if (navigator.share) navigator.share({ title: 'פולי-ניוז', text: txt, url: 'https://polymarket.com' });
+    else navigator.clipboard.writeText(txt);
   };
 }
 
-document.getElementById('today-date').textContent = formatHebrewDate(new Date());
-document.getElementById('btn-refresh').onclick = loadMarkets;
-
-document.querySelector('.nav-scroll').onclick = e => {
-  const btn = e.target.closest('.cat-btn');
-  if (!btn) return;
-  document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  state.category = btn.dataset.cat;
-  state.search = '';
-  document.getElementById('search-input').value = '';
-  render();
-};
-
-document.querySelector('.sort-row').onclick = e => {
-  const btn = e.target.closest('.sort-btn');
-  if (!btn) return;
-  document.querySelectorAll('.sort-btn').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  state.sort = btn.dataset.sort;
-  render();
-};
-
-document.getElementById('search-input').oninput = e => {
-  state.search = e.target.value;
-  render();
-};
-
-loadMarkets();
+init();

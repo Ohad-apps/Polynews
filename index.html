@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>פולי-ניוז</title>
+<title>פולי-ניוז | מהדורת שווקים חיה</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@700;900&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@400;700;900&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -15,48 +15,34 @@
     <h1 class="masthead-title">פולי-ניוז</h1>
   </div>
   <div class="sub-masthead">
-    <span id="today-date">טוען תאריך...</span>
-    <span class="pulse-dot" aria-hidden="true"></span>
+    <span id="today-date">יום שלישי, 15 בדצמבר 2026</span>
+    <span class="pulse-dot"></span>
     <span class="live-tag">מהדורת שווקים חיה • Polymarket</span>
     <button id="btn-refresh">↻ רענן</button>
   </div>
 </header>
 
 <nav class="section-nav">
-  <div class="nav-scroll">
-    <button class="cat-btn active" data-cat="הכל">הכל</button>
-    <button class="cat-btn" data-cat="מזרח תיכון">מזרח תיכון</button>
-    <button class="cat-btn" data-cat="פוליטיקה עולמית">פוליטיקה עולמית</button>
-    <button class="cat-btn" data-cat="כלכלה וקריפטו">כלכלה וקריפטו</button>
-    <button class="cat-btn" data-cat="טכנולוגיה ו-AI">טכנולוגיה ו-AI</button>
-    <button class="cat-btn" data-cat="תרבות ובידור">תרבות ובידור</button>
-    <button class="cat-btn" data-cat="ספורט">ספורט</button>
-    <button class="cat-btn" data-cat="שמורים">⭐ שמורים</button>
+  <div class="nav-scroll"></div>
+  <div class="sort-row"></div>
+  <div class="search-bar">
+    <input type="search" id="search-input" placeholder="חפש ידיעה, מדינה או נושא...">
   </div>
 </nav>
 
-<div class="sort-row">
-  <button class="sort-btn active" data-sort="drama">🔥 הדרמות של היום</button>
-  <button class="sort-btn" data-sort="money">💰 הכסף הגדול</button>
-  <button class="sort-btn" data-sort="close">⚖️ צמוד ביותר</button>
-</div>
+<main id="feed"></main>
 
-<div class="search-bar">
-  <input type="search" id="search-input" placeholder="חפש ידיעה, מדינה או נושא..." dir="ltr">
-</div>
-
-<main class="editorial-wrap">
-  <article class="lead-story" id="lead-story"></article>
-  <div class="editorial-grid" id="editorial-grid"></div>
-</main>
-
-<section id="story-dossier" class="dossier">
-  <div class="dossier-bar">
+<section id="story-dossier">
+  <div class="dossier-header">
     <button id="dossier-back">→ חזרה למהדורה</button>
-    <button id="dossier-bookmark">⭐ שמור</button>
-    <button id="dossier-share">📤 שתף</button>
+    <div class="dossier-actions">
+      <button id="dossier-bookmark">⭐ שמור</button>
+      <button id="dossier-share">📤 שתף</button>
+    </div>
   </div>
-  <div class="dossier-body" id="dossier-body"></div>
+  <div class="dossier-body">
+    <div class="dossier-content" id="dossier-content"></div>
+  </div>
 </section>
 
 <script defer src="app.js"></script>
