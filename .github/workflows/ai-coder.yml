@@ -47,23 +47,27 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Cache Playwright browsers
+      - name: Cache Playwright & Dependencies
         if: github.event_name != 'push'
         id: playwright-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-chromium
+          path: |
+            ~/.cache/ms-playwright
+            /tmp/pw-deps
+          key: ${{ runner.os }}-playwright-v2
 
-      - name: Install Playwright
+      - name: Install Playwright (Fast Path)
         if: github.event_name != 'push'
         run: |
-          npm install --no-save playwright
           if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
-            npx playwright install chromium --with-deps
+            mkdir -p /tmp/pw-deps
+            npm install --prefix /tmp/pw-deps --no-save playwright
+            npx --prefix /tmp/pw-deps playwright install chromium --with-deps
           else
-            npx playwright install-deps chromium
+            sudo apt-get update -qq && sudo apt-get install -y -qq libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 >/dev/null 2>&1 || true
           fi
+          ln -s /tmp/pw-deps/node_modules ./node_modules
 
       - name: Fetch Issue Details
         if: github.event_name != 'push'
@@ -136,7 +140,6 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html style.css app.js data.json _site/ 2>/dev/null || true
-          ls -la _site
 
       - name: Upload artifact
         if: (steps.run_agent.outputs.changed == 'true' || github.event_name == 'push') && hashFiles('index.html') != ''
