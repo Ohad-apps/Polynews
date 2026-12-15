@@ -25,26 +25,40 @@ let showBookmarks = false;
 
 /* ---------- Utils ---------- */
 function esc(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+
+function getProb(m) {
+  try {
+    const p = JSON.parse(m.outcomePrices || '[]');
+    let raw = parseFloat(p[0] || 0);
+    if (!isNaN(raw)) {
+      if (raw <= 1) raw *= 100;
+      return Math.min(100, Math.max(0, raw));
+    }
+  } catch (_) {}
+  let v = Number(m.prob || 0);
+  if (v <= 1) v *= 100;
+  return Math.min(100, Math.max(0, v));
+}
+
 function fmtProb(p) {
-  const v = Number(p || 0) * 100;
-  if (v >= 1) return Math.round(v);
+  const v = Number(p || 0);
+  if (v % 1 === 0) return String(Math.round(v));
   return v.toFixed(1);
 }
+
 function fmtChange(c) {
   const v = Number(c || 0);
   const sign = v >= 0 ? '+' : '';
   return `<span dir="ltr">${sign}${v.toFixed(1)}%</span>`;
 }
+
 function fmtVol(v) {
   const n = Number(v || 0);
   if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
   if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
   return `$${n.toFixed(0)}`;
 }
-function getProb(m) {
-  try { const p = JSON.parse(m.outcomePrices || '[]'); const v = Number(p[0] || 0); if (v) return v * 100; } catch (_) {}
-  return Number(m.prob || 0);
-}
+
 function getChange(m) {
   let v;
   if (m.oneDayPriceChange !== undefined && m.oneDayPriceChange !== null) v = Number(m.oneDayPriceChange);
@@ -52,12 +66,15 @@ function getChange(m) {
   if (Math.abs(v) <= 1) v *= 100;
   return v;
 }
+
 function getVol(m) { return Number(m.volume24hr || m.volume || 0); }
+
 function isBoring(m) {
   const p = getProb(m);
   const v = getVol(m);
   return p < 3 || p > 97 || v < 5000;
 }
+
 function normalize(m) {
   return {
     id: m.id || m.slug || String(Math.random()),
@@ -76,6 +93,7 @@ function normalize(m) {
     volume: m.volume
   };
 }
+
 function categoryFromQuestion(m) {
   const q = ((m.question || '') + ' ' + (m.he || '')).toLowerCase();
   if (/trump|biden|ארה״ב|אמריקה|בחירות|נשיא|סנאט|קונגרס/.test(q)) return 'פוליטיקה';
@@ -194,15 +212,16 @@ function renderCard(m) {
   const vol = getVol(m);
   const he = esc(m.he || m.question);
   const q = esc(m.question);
-  const img = m.image ? `<img class="thumbnail" src="${esc(m.image)}" alt="${he}" loading="lazy">` : '';
+  const img = m.image ? `<img class="card-thumb" src="${esc(m.image)}" alt="${he}" loading="lazy">` : `<div class="card-thumb" style="background:#374151"></div>`;
   const badges = [];
   if (Math.abs(change) >= 10) badges.push('⚡ תנודה חדה');
   if (vol >= 100000000) badges.push('💎 נפח עתק');
   if (Math.abs(getProb(m) - 50) <= 5) badges.push('🎯 קרב צמוד');
   const li = document.createElement('li');
-  li.className = 'card';
+  li.className = 'news-card';
   li.innerHTML = `
-    <div class="text-col">
+    <div class="card-thumb-wrap">${img}</div>
+    <div class="card-body">
       <div class="card-title">${he}</div>
       <div class="english ltr">${q}</div>
       <div class="meta">
@@ -213,7 +232,6 @@ function renderCard(m) {
       <div class="badges">${badges.join(' ')}</div>
       <div class="timestamp">${fmtTime(m.createdTime)}</div>
     </div>
-    <div class="img-wrap">${img}</div>
   `;
   li.onclick = () => openStory(m);
   document.getElementById('feed').appendChild(li);
@@ -223,12 +241,18 @@ function renderTicker(all) {
     .map(m => ({ m, ch: getChange(m) }))
     .sort((a, b) => Math.abs(b.ch) - Math.abs(a.ch))
     .slice(0, 5);
-  const html = top.map(({ m, ch }) => {
+  const track = document.getElementById('ticker-track');
+  track.textContent = '';
+  top.forEach(({ m, ch }, i) => {
+    if (i) track.append(document.createTextNode('  |  '));
     const sign = ch >= 0 ? '+' : '';
     const label = ch >= 0 ? '🔴 זינוק של' : '📉 צניחה של';
-    return `${label} <span dir="ltr">${sign}${Math.abs(ch).toFixed(1)}%</span> בסיכוי ל-${esc(m.he || m.question)} |`;
-  }).join(' ');
-  document.getElementById('ticker-track').textContent = html;
+    track.append(document.createTextNode(`${label} ${sign}${Math.abs(ch).toFixed(1)}% בסיכוי ל-`));
+    const s = document.createElement('span');
+    s.dir = 'ltr';
+    s.textContent = esc(m.he || m.question);
+    track.append(s);
+  });
 }
 function render(list) {
   let data = [...list];

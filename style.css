@@ -45,15 +45,16 @@ body { display: flex; flex-direction: column; min-height: 100dvh; overflow-x: hi
 
 /* Feed */
 .feed { list-style: none; display: flex; flex-direction: column; gap: 0.6rem; }
-.feed li.card { background: #111827; border-radius: 10px; padding: 0.65rem; display: flex; align-items: center; gap: 0.7rem; cursor: pointer; border: 1px solid transparent; transition: border 0.2s; }
-.feed li.card:hover { border-color: #374151; }
-.feed li.card .text-col { flex: 1; min-width: 0; }
-.feed li.card .card-title { font-size: 0.98rem; font-weight: 800; margin: 0 0 0.15rem; line-height: 1.25; }
-.feed li.card .english { font-size: 0.72rem; opacity: 0.65; margin: 0 0 0.3rem; }
-.feed li.card .meta { display: flex; gap: 0.5rem; font-size: 0.75rem; flex-wrap: wrap; margin-bottom: 0.2rem; }
-.feed li.card .badges { display: flex; gap: 0.3rem; font-size: 0.65rem; margin-bottom: 0.15rem; }
-.feed li.card .timestamp { font-size: 0.68rem; opacity: 0.5; }
-.feed li.card .thumbnail { width: 84px; height: 84px; flex-shrink: 0; border-radius: 10px; object-fit: cover; background: #1f2937; }
+.feed li.news-card { background: #111827; border-radius: 10px; padding: 0.65rem; display: flex; flex-direction: row; align-items: flex-start; gap: 12px; width: 100%; cursor: pointer; border: 1px solid transparent; transition: border 0.2s; }
+.feed li.news-card:hover { border-color: #374151; }
+.feed li.news-card .card-thumb-wrap { width: 84px; height: 84px; flex: 0 0 84px; border-radius: 12px; overflow: hidden; background: #1f2937; }
+.feed li.news-card .card-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
+.feed li.news-card .card-body { flex: 1 1 auto; min-width: 0; text-align: right; }
+.feed li.news-card .card-title { font-size: 0.98rem; font-weight: 800; margin: 0 0 0.15rem; line-height: 1.25; }
+.feed li.news-card .english { font-size: 0.72rem; opacity: 0.65; margin: 0 0 0.3rem; }
+.feed li.news-card .meta { display: flex; gap: 0.5rem; font-size: 0.75rem; flex-wrap: wrap; margin-bottom: 0.2rem; }
+.feed li.news-card .badges { display: flex; gap: 0.3rem; font-size: 0.65rem; margin-bottom: 0.15rem; }
+.feed li.news-card .timestamp { font-size: 0.68rem; opacity: 0.5; }
 
 /* Pills */
 .prob-pill { display: inline-block; padding: 0.12rem 0.55rem; border-radius: 999px; font-weight: 800; font-size: 0.75rem; border: 1px solid transparent; }
