@@ -3,6 +3,8 @@ name: AI Coder Agent & Auto Deploy
 on:
   issues:
     types: [opened, labeled]
+  issue_comment:
+    types: [created]
   push:
     branches: [main]
   workflow_dispatch:
@@ -21,10 +23,17 @@ jobs:
     if: >-
       github.event_name == 'push' ||
       github.event_name == 'workflow_dispatch' ||
-      (github.event.sender.login == 'ohadiyy' &&
+      (github.event_name == 'issues' &&
+       github.event.sender.login == 'ohadiyy' &&
        contains(github.event.issue.labels.*.name, 'ai-code') &&
-       (github.event_name != 'labeled' || github.event.label.name == 'ai-code'))
+       (github.event_name != 'labeled' || github.event.label.name == 'ai-code')) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.sender.login == 'ohadiyy' &&
+       !github.event.issue.pull_request &&
+       (startsWith(github.event.comment.body, '/fix') || startsWith(github.event.comment.body, '/update')))
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.50.0-noble
     permissions:
       contents: write
       pull-requests: write
@@ -41,40 +50,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node.js
-        if: github.event_name != 'push'
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Cache Playwright & Dependencies
-        if: github.event_name != 'push'
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/ms-playwright
-            /tmp/pw-deps
-          key: ${{ runner.os }}-playwright-v2
-
-      - name: Install Playwright (Fast Path)
+      - name: Verify Playwright Runtime (Zero-Install Fast Path)
         if: github.event_name != 'push'
         run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
-            mkdir -p /tmp/pw-deps
-            npm install --prefix /tmp/pw-deps --no-save playwright
-            npx --prefix /tmp/pw-deps playwright install chromium --with-deps
-          else
-            sudo apt-get update -qq && sudo apt-get install -y -qq libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 >/dev/null 2>&1 || true
+          if ! node -e "require('playwright')" 2>/dev/null; then
+            npm install --no-save playwright@1.50.0
           fi
-          ln -s /tmp/pw-deps/node_modules ./node_modules
 
-      - name: Fetch Issue Details
+      - name: Fetch Issue & Follow-Up Details
         if: github.event_name != 'push'
         id: issue_data
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUM: ${{ github.event.issue.number || inputs.issue_number }}
+          COMMENT_BODY: ${{ github.event.comment.body || '' }}
         run: |
           echo "number=$ISSUE_NUM" >> "$GITHUB_OUTPUT"
           TITLE=$(gh issue view "$ISSUE_NUM" --json title -q .title)
@@ -85,6 +74,11 @@ jobs:
           {
             echo "body<<EOF"
             echo "$BODY"
+            if [ -n "$COMMENT_BODY" ]; then
+              echo ""
+              echo "=== FOLLOW-UP INSTRUCTION ==="
+              echo "$COMMENT_BODY"
+            fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -105,7 +99,7 @@ jobs:
           git checkout -B "$BRANCH"
 
           node .github/scripts/agent.mjs
-          rm -rf node_modules
+          rm -rf node_modules package-lock.json
 
           if [[ -n $(git status -s) ]]; then
             git add .
