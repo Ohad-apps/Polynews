@@ -155,7 +155,7 @@ jobs:
 
       - name: Upload artifact
         if: (steps.run_agent.outputs.changed == 'true' || github.event_name == 'push') && hashFiles('index.html') != ''
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           name: github-pages
           path: '_site'
