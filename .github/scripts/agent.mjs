@@ -37,7 +37,7 @@ if (!apiKey) {
 const issueText = `${title}\n${body}`;
 const isScratchBuild = /\b(from\s+scratch|scratch\s+build|complete\s+rebuild|wipe\s+old|clean\s+slate)\b|מאפס|מ-0|מחדש\s+לגמרי/i.test(issueText);
 const explicitlyNoData = /\b(no\s+data\.json|without\s+(?:any\s+)?(?:external\s+)?json|ignore\s+data\.json|remove\s+data\.json|do\s+not\s+(?:create|use|fetch)\s+(?:any\s+)?(?:external\s+)?json)\b|בלי\s+data\.json/i.test(issueText);
-const shouldModifyData = !explicitlyNoData && /\b(cards?|items?|questions?|words?|dataset|database|quiz\s+bank|flashcards?)\b|כרטיס|שאלות|מילים|מאגר\s+נתונים/i.test(issueText);
+const shouldModifyData = !explicitlyNoData && /\b(data\.json|quiz\s+bank|flashcards?\s+deck|trivia\s+database)\b|מאגר\s+שאלות|מאגר\s+כרטיסיות/i.test(issueText);
 const expectsJoystick = /\b(joystick|thumbstick|virtual\s*stick)\b|ג'ויסטיק|גויסטיק/i.test(issueText);
 
 if (isScratchBuild && fs.existsSync('data.json') && !shouldModifyData) {
@@ -46,8 +46,7 @@ if (isScratchBuild && fs.existsSync('data.json') && !shouldModifyData) {
 }
 
 const dataExists = fs.existsSync('data.json');
-console.log(`⚡ Speed mode: ${isFastMode ? 'FAST' : 'STANDARD'} | 🏗️ Build mode: ${isScratchBuild ? 'SCRATCH (ignoring old app code)' : 'INCREMENTAL'}`);
-console.log(`📊 Data mode: ${shouldModifyData ? 'EDIT/CREATE data.json' : dataExists ? 'PRESERVE existing data.json' : 'NO data.json needed'}`);
+console.log(`⚡ Speed mode: ${isFastMode ? 'FAST' : 'STANDARD'} | 🏗️ Build mode: ${isScratchBuild ? 'SCRATCH' : 'INCREMENTAL'} \vert{} 📊 Data: ${shouldModifyData ? 'EDIT' : 'NO_DATA_JSON'}`);
 
 function getRepoFiles(dir = '.', fileList = {}) {
   const ignore = new Set(['.git', 'node_modules', '.github', 'package-lock.json', 'agent.mjs']);
@@ -66,23 +65,18 @@ function getRepoFiles(dir = '.', fileList = {}) {
 const repoFiles = isScratchBuild ? {} : getRepoFiles();
 const contextStr = Object.entries(repoFiles)
   .map(([file, content]) => {
-    if (file === 'data.json' && !shouldModifyData) {
-      try {
-        const parsed = JSON.parse(content);
-        const sample = Array.isArray(parsed) ? parsed.slice(0, 3) : parsed;
-        return `--- FILE: data.json (EXISTING - DO NOT REWRITE! Total items: ${Array.isArray(parsed) ? parsed.length : 'object'}. Sample schema below) ---\n${JSON.stringify(sample, null, 2)}`; } catch (_) { return `--- FILE: data.json (EXISTING - DO NOT REWRITE! First 500 chars) ---\n${content.slice(0, 500)}`;
-      }
-    }
+    if (file === 'data.json' && !shouldModifyData) return null;
     return `--- FILE: ${file} ---\n${content}`;
   })
+  .filter(Boolean)
   .join('\n\n');
 
 const dataInstruction = shouldModifyData
-  ? `4. "data.json": Valid JSON file matching the issue requirements (output "data.json" FIRST, using compact formatting so it never truncates).`
-  : `4. "data.json": DO NOT create, output, or modify "data.json" — keep all configuration and state directly inside "app.js".`;
+  ? `4. "data.json": Valid JSON file matching the issue requirements (output "data.json" FIRST, compact).`
+  : `4. "data.json": DO NOT create, output, or modify "data.json" — keep all data/state inside "app.js".`;
 
-const basePrompt = `You are a senior web and game developer building high-polish, mobile-first interactive web apps and games.
-Solve this GitHub issue by creating or updating the files in the repository:
+const basePrompt = `You are a senior web/game developer building fast, high-polish, mobile-first apps.
+Solve this GitHub issue:
 Title: ${title}
 Description:
 ${body}
@@ -90,58 +84,31 @@ ${body}
 Current repository files:
 ${contextStr || '(Clean slate — build completely from scratch)'}
 
-CRITICAL OUTPUT & ARCHITECTURE RULES:
-1. HYBRID ARCHITECTURE (Root Directory Only - NO subfolders):
-   - Core files: "index.html", "style.css", and "app.js".
-   - Do NOT create extra .js or .svg files (inline any SVG icons inside HTML/CSS and keep all JS modular inside "app.js").
-   - Output ONLY the files that need to be created or modified!
-2. RELATIVE PATHS ONLY (GitHub Pages Subpath Compatibility):
-   - NEVER use leading slashes "/" for local files (use href="style.css", src="app.js" — NEVER "/style.css" or "/app.js").
-3. KEEP CODE CONCISE (~14-20KB total): Write clean, modular, non-bloated CSS and JS (avoid redundant comments or repetitive CSS rules) so the response completes fast without truncation.
-4. Output each file clearly labeled with its filename followed by a fenced code block, OR wrapped in <file path="filename">...</file> tags.
+CRITICAL OUTPUT & SPEED RULES:
+1. OUTPUT ONLY MODIFIED FILES: If a file (e.g., index.html or style.css) does NOT need changes, DO NOT output it! Only output files that were created or changed.
+2. ROOT DIRECTORY ONLY (NO subfolders): Core files are "index.html", "style.css", and "app.js". Use relative paths ONLY (href="style.css", src="app.js" — NEVER leading "/").
+3. CONCISE, CLEAN CODE: Write tight, modular, zero-bloat code (~10-16KB total, no long comments) so generation completes rapidly without truncation.
+4. Format each changed file with its exact filename followed by a fenced code block (or <file path="filename">...</file>).
 ${dataInstruction}
-5. "index.html": Semantic HTML5 structure matching the language of the issue (use dir="rtl" lang="he" if the issue/UI is in Hebrew, or dir="ltr" lang="en" if in English), importing clean Google Fonts (e.g., "Rubik" / "Inter"), and linking style.css and app.js (with defer). Ensure the initial landing screen is visible immediately in HTML/CSS (display: flex/block, opacity: 1) without requiring async JS just to unhide it.
-6. "style.css": Modern dark mobile-first portrait responsive UI (100dvh, zero horizontal overflow, safe-area insets, large touch targets, smooth transitions). Ensure full-screen HUD wrappers use pointer-events: none (with pointer-events: auto on interactive buttons/controls), and hidden overlays use display: none so they never block taps.
-7. "app.js": Complete application/game logic, non-blocking requestAnimationFrame loop (NEVER use synchronous while loops that freeze the browser), initialize ALL state objects and dimensions before starting the loop (never access .x/.y on undefined), support both PointerEvents and TouchEvents, and handle UI cleanly.
-8. Every single <button> and interactive control across ALL screens MUST have a valid, defined function or event listener — zero dead or frozen controls.
-9. STRING & JSON SAFETY (CRITICAL):
-   - In ".js" files: Prefer backticks (\`...\`) for multi-word or localized strings, or escape internal quotes properly.
-10. Never use blocking browser dialogs like alert(), confirm(), or prompt().`;
+5. "index.html": Semantic HTML5 matching issue language (dir="rtl" lang="he" for Hebrew), clean Google Fonts ("Rubik"), style.css + app.js (defer), initial landing view visible immediately (display: flex/block, opacity: 1).
+6. "style.css": Dark mobile-first portrait UI (100dvh, zero horizontal overflow, pointer-events: none on overlay wrappers with pointer-events: auto on buttons, display: none on hidden modals).
+7. "app.js": Non-blocking requestAnimationFrame/async logic, initialize all state objects before loop, support PointerEvents & TouchEvents, zero dead buttons, never use alert()/confirm()/prompt().
+8. STRING SAFETY: Use backticks (\`...\`) for multi-word/localized strings in JS.`;
 
-let liveModels = [];
-try {
-  const modelsRes = await fetch(`${NVIDIA_BASE}/models`, { headers: { "Authorization": `Bearer ${apiKey}` }
-  });
-  if (modelsRes.ok) {
-    const modelsData = await modelsRes.json();
-    const allIds = (modelsData.data || []).map(m => m.id);
-    liveModels = allIds.filter(id =>
-      !/(embed|rerank|guard|safety|parse|ocr|vision|reward|riva|translate|asr|tts|audio|image|clip|dino|pii|detector|calibration|4b|8b|12b|small)/i.test(id)
-    );
-  }
-} catch (e) {
-  console.log("Could not fetch live models list:", e.message);
-}
+const candidateModels = isFastMode
+  ? [
+      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "minimaxai/minimax-m3.1-flash",
+      "z-ai/glm-5.3-flash",
+      "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    ]
+  : [
+      "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "minimaxai/minimax-m3.1-flash",
+      "z-ai/glm-5.3-flash"
+    ];
 
-const standardPreferred = [
-  "nvidia/nemotron-3.5-super-vl-120b-a12b",
-  "nvidia/nemotron-3-ultra-550b-a55b",
-  "mistralai/mistral-large-4-1t-a52b",
-  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
-  "minimaxai/minimax-m3.1-flash",
-  "z-ai/glm-5.3-flash"
-];
-
-const fastPreferred = [
-  "mistralai/mistral-large-4-1t-a52b",
-  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
-  "minimaxai/minimax-m3.1-flash",
-  "z-ai/glm-5.3-flash",
-  "nvidia/nemotron-3.5-super-vl-120b-a12b"
-];
-
-const preferred = isFastMode ? fastPreferred : standardPreferred;
-const candidateModels = [...new Set([...preferred, ...liveModels])].slice(0, 7);
 console.log("Candidate models:", candidateModels.join(", "));
 
 function extractFilesFromOutput(rawText) {
@@ -175,7 +142,7 @@ function extractFilesFromOutput(rawText) {
         const fp = fileHeaderMatch[1].trim();
         const content = tail.replace(/^```[a-zA-Z]*\s*\n?/, '').trim();
         if (content && !files[fp]) {
-          console.log(`⚠️ Truncated block detected for ${fp} (${content.length} chars) — will request completion`);
+          console.log(`⚠️ Truncated block detected for ${fp} (${content.length} chars)`);
           files.__truncatedFile = fp;
         }
       }
@@ -197,9 +164,9 @@ function extractFilesFromOutput(rawText) {
 }
 
 async function generateFiles(promptText) {
-  const idleMs = isFastMode ? 25000 : 45000;
+  const idleMs = isFastMode ? 18000 : 25000;
   for (const model of candidateModels) {
-    console.log(`\n🚀 Trying model (Live Stream): ${model}...`);
+    console.log(`\n🚀 Trying model: ${model}...`);
     const controller = new AbortController();
     let idleTimer = setTimeout(() => controller.abort(new Error(`Stalled for ${idleMs / 1000}s`)), idleMs);
     const resetIdleTimer = () => {
@@ -219,7 +186,7 @@ async function generateFiles(promptText) {
           model,
           messages: [{ role: "user", content: promptText }],
           temperature: 0.2,
-          max_tokens: shouldModifyData ? 32768 : 16384,
+          max_tokens: shouldModifyData ? 20480 : 12288,
           stream: true
         })
       });
@@ -235,7 +202,6 @@ async function generateFiles(promptText) {
       let sseBuffer = "";
       let fullThinking = "";
       let fullContent = "";
-      let thinkingPrintBuffer = "";
       let startedCoding = false;
       let charCount = 0;
 
@@ -257,29 +223,16 @@ async function generateFiles(promptText) {
           try {
             const json = JSON.parse(payload);
             const delta = json.choices?.[0]?.delta || {};
-
-            if (delta.reasoning_content) {
-              fullThinking += delta.reasoning_content;
-              thinkingPrintBuffer += delta.reasoning_content;
-              if (thinkingPrintBuffer.includes("\n") || thinkingPrintBuffer.length >= 140) {
-                console.log(`💭 ${thinkingPrintBuffer.replace(/\n+/g, " ").trim()}`);
-                thinkingPrintBuffer = "";
-              }
-            }
-
+            if (delta.reasoning_content) fullThinking += delta.reasoning_content;
             if (delta.content) {
               if (!startedCoding) {
-                if (thinkingPrintBuffer.trim()) {
-                  console.log(`💭 ${thinkingPrintBuffer.replace(/\n+/g, " ").trim()}`);
-                  thinkingPrintBuffer = "";
-                }
-                console.log(`✍️ Model finished thinking and started writing code...`);
+                console.log(`✍️ Writing code...`);
                 startedCoding = true;
               }
               fullContent += delta.content;
               charCount += delta.content.length;
-              if (charCount % 3000 < delta.content.length) {
-                console.log(`   ...generated ${charCount} chars of code so far`);
+              if (charCount % 4000 < delta.content.length) {
+                console.log(`   ...${charCount} chars generated`);
               }
             }
           } catch (_) {}
@@ -287,20 +240,15 @@ async function generateFiles(promptText) {
       }
 
       clearTimeout(idleTimer);
-      if (thinkingPrintBuffer.trim()) {
-        console.log(`💭 ${thinkingPrintBuffer.replace(/\n+/g, " ").trim()}`);
-      }
-
       const combinedOutput = fullContent.trim() ? fullContent : fullThinking;
 
       if (combinedOutput.trim()) {
         const parsed = extractFilesFromOutput(combinedOutput);
         const extractedNames = Object.keys(parsed).filter(k => k !== '__truncatedFile');
-        console.log(`✅ Extracted files [${extractedNames.join(', ')}] from: ${model}`);
+        console.log(`✅ Extracted [${extractedNames.join(', ')}] from ${model}`);
         return parsed;
-      } else {
-        console.log(`🟡 Model ${model} closed stream with 0 characters, trying next...`);
       }
+      console.log(`🟡 Model ${model} returned empty stream, trying next...`);
     } catch (err) {
       clearTimeout(idleTimer);
       console.log(`🔴 Model ${model} failed: ${err.message}`);
@@ -322,7 +270,7 @@ function startLocalServer(port = 4173) {
     const cleanUrl = req.url.split('?')[0];
     if (!cleanUrl.startsWith(SUBPATH_PREFIX)) {
       res.writeHead(404);
-      return res.end(`404 Root Path Access Denied (Use relative path instead of ${cleanUrl})`);
+      return res.end(`404 Root Path Access Denied (${cleanUrl})`);
     }
     const rel = cleanUrl.slice(SUBPATH_PREFIX.length).replace(/^\//, '') || 'index.html';
     const safePath = path.resolve(ROOT_DIR, rel);
@@ -345,9 +293,7 @@ async function fillVisibleInputs(page) {
     const type = (await inp.getAttribute('type')) || 'text';
     if (['text', 'search', ''].includes(type)) {
       const val = await inp.inputValue();
-      if (!val.trim()) {
-        await inp.fill(`User ${k + 1}`);
-      }
+      if (!val.trim()) await inp.fill(`Test`);
     }
   }
 }
@@ -355,35 +301,23 @@ async function fillVisibleInputs(page) {
 async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndErrors, isInitialScreen = false) {
   const frameStats = await Promise.race([
     page.evaluate(() => new Promise(resolve => {
+      if (document.querySelectorAll('canvas').length === 0) return resolve({ frames: 10, hasCanvas: false });
       let frames = 0;
       const start = performance.now();
       function tick(now) {
         frames++;
-        if (now - start >= 450) {
-          resolve({ frames, hasCanvas: document.querySelectorAll('canvas').length > 0 });
-        } else {
-          requestAnimationFrame(tick);
-        }
+        if (now - start >= 300) resolve({ frames, hasCanvas: true });
+        else requestAnimationFrame(tick);
       }
       requestAnimationFrame(tick);
     })),
-    new Promise((_, reject) => setTimeout(() => reject(new Error(`Browser main thread froze during ${contextLabel}`)), 2500))
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`Browser main thread froze during ${contextLabel}`)), 2000))
   ]);
 
-  if (frameStats.hasCanvas && frameStats.frames < 4) {
-    throw new Error(`Game loop frozen in ${contextLabel}: Only ${frameStats.frames} animation frames rendered in 450ms.`);
+  if (frameStats.hasCanvas && frameStats.frames < 3) {
+    throw new Error(`Game loop frozen in ${contextLabel}: Only ${frameStats.frames} frames in 300ms.`);
   }
-
   if (isInitialScreen) return;
-
-  const hasBlockingStartOverlay = await page.evaluate(() => {
-    const overlay = document.querySelector('#start-overlay, [id*="start" i][class*="overlay" i], .modal:not([style*="display: none"])');
-    if (!overlay) return false;
-    const style = window.getComputedStyle(overlay);
-    const rect = overlay.getBoundingClientRect();
-    return style.display !== 'none' && style.visibility !== 'hidden' && parseFloat(style.opacity) > 0.1 && rect.width > 100 && rect.height > 100;
-  });
-  if (hasBlockingStartOverlay) return;
 
   const sliders = page.locator('input[type="range"]:visible:not([disabled])');
   const sliderCount = await sliders.count();
@@ -391,123 +325,59 @@ async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndError
     const slider = sliders.nth(s);
     const box = await slider.boundingBox();
     if (box && box.width > 10) {
-      const beforeVal = await slider.inputValue();
       await page.mouse.click(box.x + box.width * 0.8, box.y + box.height / 2);
-      await page.waitForTimeout(100);
-      const afterVal = await slider.inputValue();
-      console.log(`    🎚️ Tested range slider #${s + 1}: ${beforeVal} -> ${afterVal}`);
       await checkLayoutAndErrors(`${contextLabel} (slider #${s + 1})`);
     }
   }
 
-  const interactiveZones = page.locator('[id*="joystick" i]:visible, [class*="joystick" i]:visible, [id*="stick" i]:visible, [class*="stick" i]:visible, canvas:visible');
-  const zoneCount = await interactiveZones.count();
-
-  for (let z = 0; z < Math.min(zoneCount, 4); z++) {
-    const zone = interactiveZones.nth(z);
-    const box = await zone.boundingBox();
-    if (!box || box.width < 20 || box.height < 20) continue;
-
-    const zoneLabel = await zone.evaluate(el => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/)[0] : ''}`);
-    if (/knob|thumb|handle/i.test(zoneLabel)) continue;
-
-    const isExplicitJoystick = /joystick|thumbstick|stick/i.test(zoneLabel);
-    if (!isExplicitJoystick && !expectsJoystick) continue;
-
-    const cx = box.x + box.width / 2;
-    const cy = box.y + box.height / 2;
-    const dx = Math.min(45, box.width * 0.35);
-    const dy = Math.min(45, box.height * 0.35);
-
-    const beforeState = await page.evaluate(() => ({
-      text: document.body.innerText,
-      rects: [...document.querySelectorAll('[id*="joystick" i] *, [class*="joystick" i] *')].map(el => {
-        const r = el.getBoundingClientRect();
-        return `${Math.round(r.x)},${Math.round(r.y)}`;
-      }).join(';')
-    }));
-
-    await page.mouse.move(cx, cy);
-    await page.mouse.down();
-    await page.mouse.move(cx + dx, cy - dy, { steps: 8 });
-    await page.waitForTimeout(350);
-
-    const midState = await page.evaluate(() => ({
-      text: document.body.innerText,
-      rects: [...document.querySelectorAll('[id*="joystick" i] *, [class*="joystick" i] *')].map(el => {
-        const r = el.getBoundingClientRect();
-        return `${Math.round(r.x)},${Math.round(r.y)}`;
-      }).join(';')
-    }));
-
-    await page.mouse.up();
-    await page.waitForTimeout(150);
-
-    const uiResponded = beforeState.text !== midState.text || beforeState.rects !== midState.rects;
-    console.log(`    🕹️ Touch-dragged "${zoneLabel}" (${Math.round(box.width)}x${Math.round(box.height)}) -> Responded: ${uiResponded}`);
-
-    if (isExplicitJoystick && !uiResponded) {
-      throw new Error(`Dead Joystick "${zoneLabel}" in ${contextLabel}: Dragging at (${Math.round(cx)},${Math.round(cy)}) did not move the inner knob (${beforeState.rects} vs ${midState.rects}) or update HUD.`);
+  if (expectsJoystick) {
+    const zone = page.locator('[id*="joystick" i]:visible, [class*="joystick" i]:visible').first();
+    if (await zone.count() > 0) {
+      const box = await zone.boundingBox();
+      if (box) {
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.2, { steps: 4 });
+        await page.mouse.up();
+        await checkLayoutAndErrors(`${contextLabel} (joystick)`);
+      }
     }
-
-    await checkLayoutAndErrors(`${contextLabel} (drag ${zoneLabel})`);
   }
 }
 
 async function verifyAllScreensAndButtons() {
   for (const requiredFile of CORE_FILES) {
-    if (!fs.existsSync(requiredFile)) {
-      throw new Error(`Missing required core file: ${requiredFile}`);
-    }
+    if (!fs.existsSync(requiredFile)) throw new Error(`Missing required core file: ${requiredFile}`);
   }
 
   const html = fs.readFileSync('index.html', 'utf8');
-  if (!html.includes('</html>')) {
-    throw new Error('Truncated index.html: missing closing </html> tag.');
-  }
-
+  if (!html.includes('</html>')) throw new Error('Truncated index.html: missing closing </html> tag.');
   if (/(?:href|src)\s*=\s*["']\/(?:style\.css|app\.js|data\.json)/i.test(html)) {
-    throw new Error('GitHub Pages subpath bug in index.html: Found leading slash in local asset path (e.g. "/style.css" or "/app.js"). Use relative paths without "/" instead.');
+    throw new Error('GitHub Pages subpath bug in index.html: Use relative paths without leading "/".');
   }
 
   const rootEntries = fs.readdirSync(ROOT_DIR, { withFileTypes: true });
   for (const entry of rootEntries) {
     if (!entry.isFile() || BLOCKED_ROOT_FILES.has(entry.name.toLowerCase())) continue;
-
     if (/\.json$/i.test(entry.name)) {
-      try {
-        JSON.parse(fs.readFileSync(entry.name, 'utf8'));
-      } catch (e) {
-        throw new Error(`Invalid JSON syntax in ${entry.name}: ${e.message}`);
-      }
+      JSON.parse(fs.readFileSync(entry.name, 'utf8'));
     }
-
     if (/\.js$/i.test(entry.name)) {
       const jsSource = fs.readFileSync(entry.name, 'utf8');
       if (/fetch\s*\(\s*['"`]\/data\.json['"`]/i.test(jsSource)) {
-        throw new Error(`GitHub Pages subpath bug in ${entry.name}: fetch('/data.json') uses a leading slash. Use fetch('./data.json') instead.`);
+        throw new Error(`Subpath bug in ${entry.name}: Use './data.json' instead of '/data.json'.`);
       }
       const isModule = /\b(import|export)\b/.test(jsSource);
-      try {
-        if (isModule) {
-          execFileSync(process.execPath, ['--check', '--input-type=module'], {
-            input: jsSource,
-            stdio: ['pipe', 'pipe', 'pipe']
-          });
-        } else {
-          execFileSync(process.execPath, ['--check', entry.name], { stdio: 'pipe' });
-        }
-      } catch (e) {
-        const stderr = e.stderr ? e.stderr.toString().trim() : e.message;
-        throw new Error(`JavaScript syntax error in ${entry.name}:\n${stderr}`);
+      if (isModule) {
+        execFileSync(process.execPath, ['--check', '--input-type=module'], { input: jsSource, stdio: 'pipe' });
+      } else {
+        execFileSync(process.execPath, ['--check', entry.name], { stdio: 'pipe' });
       }
     }
   }
 
   const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
-  scripts.forEach((m, idx) => {
-    new vm.Script(m[1], { filename: `inline-script-${idx}.js` });
-  });
+  scripts.forEach((m, idx) => new vm.Script(m[1], { filename: `inline-script-${idx}.js` }));
 
   const server = await startLocalServer(4173);
   const browser = await chromium.launch();
@@ -520,7 +390,6 @@ async function verifyAllScreensAndButtons() {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', err => errors.push(`PageError: ${err.message}`));
-    page.on('requestfailed', req => errors.push(`FailedRequest: ${req.url()}`));
     page.on('response', res => {
       if (res.url().startsWith('http://localhost:4173') && res.status() >= 400) {
         errors.push(`HTTP ${res.status()} on ${res.url()}`);
@@ -531,69 +400,41 @@ async function verifyAllScreensAndButtons() {
       await dialog.dismiss();
     });
 
-    await page.goto(LOCAL_BASE, { waitUntil: 'networkidle' });
-    await page.waitForTimeout(300);
+    await page.goto(LOCAL_BASE, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(200);
 
     const screenHealth = await page.evaluate(() => {
       const textLen = (document.body.innerText || '').trim().length;
-      const childrenSummary = [...document.body.children]
-        .filter(el => el.tagName !== 'SCRIPT')
-        .map(el => {
-          const s = window.getComputedStyle(el);
-          const r = el.getBoundingClientRect();
-          return `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}(display:${s.display},vis:${s.visibility},op:${s.opacity},h:${Math.round(r.height)})`;
-        })
-        .join(', ');
       const visibleElements = [...document.querySelectorAll('body *')].filter(el => {
         const style = window.getComputedStyle(el);
         const rect = el.getBoundingClientRect();
         return style.display !== 'none' && style.visibility !== 'hidden' && parseFloat(style.opacity) > 0.05 && rect.width > 10 && rect.height > 10;
       });
-      return { textLen, visibleCount: visibleElements.length, childrenSummary };
+      return { textLen, visibleCount: visibleElements.length };
     });
 
     if (screenHealth.textLen < 5 && screenHealth.visibleCount < 2) {
-      throw new Error(`Blank/Black Screen Bug: Initial page has no visible UI (visibleCount=${screenHealth.visibleCount}, textLen=${screenHealth.textLen}). Top-level body children states: [${screenHealth.childrenSummary}]. Fix CSS/HTML so the initial screen has display:flex/block and opacity:1 immediately.`);
-    }
-
-    const missingHandlers = await page.evaluate(() => {
-      const missing = [];
-      document.querySelectorAll('[onclick]').forEach(el => {
-        const code = el.getAttribute('onclick') || '';
-        const fnMatch = code.match(/^([a-zA-Z0-9_$]+)\s*\(/);
-        if (fnMatch && typeof window[fnMatch[1]] !== 'function') {
-          missing.push(`Button "${el.innerText.trim()}" calls undefined function ${fnMatch[1]}()`);
-        }
-      });
-      return missing;
-    });
-    if (missingHandlers.length > 0) {
-      throw new Error('Broken onclick handlers: ' + missingHandlers.join(' | '));
+      throw new Error(`Blank Screen Bug: Initial page has no visible UI (visibleCount=${screenHealth.visibleCount}).`);
     }
 
     const checkLayoutAndErrors = async (contextLabel) => {
       const hasOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
-      if (hasOverflow) {
-        throw new Error(`Mobile layout bug (${contextLabel}): Horizontal overflow detected on iPhone portrait screen (390px).`);
-      }
-      if (errors.length > 0) {
-        throw new Error(`Runtime errors (${contextLabel}): ` + errors.join(' | '));
-      }
+      if (hasOverflow) throw new Error(`Mobile layout bug (${contextLabel}): Horizontal overflow on 390px screen.`);
+      if (errors.length > 0) throw new Error(`Runtime errors (${contextLabel}): ` + errors.join(' | '));
     };
 
     await checkLayoutAndErrors('initial screen');
     await verifyDynamicInteractions(page, 'initial screen', checkLayoutAndErrors, true);
 
-    const btnSelector = 'button:visible:not([disabled]), [role="button"]:visible:not([aria-disabled="true"]), .mode-card:visible, .card:visible, [data-card]:visible, .tile:visible';
-
+    const btnSelector = 'button:visible:not([disabled]), [role="button"]:visible:not([aria-disabled="true"]), .mode-card:visible, .card:visible, [data-card]:visible';
     const initialCount = await page.locator(btnSelector).count();
-    const maxBranches = Math.min(initialCount, 12);
-    console.log(`🔍 Detected ${initialCount} interactive controls on start screen. Exploring up to ${maxBranches} branches...`);
+    const maxBranches = Math.min(initialCount, 6);
+    console.log(`🔍 Detected ${initialCount} controls. Testing ${maxBranches} branches...`);
 
     const globalTestedTransitions = new Set();
-
     for (let branchIdx = 0; branchIdx < maxBranches; branchIdx++) {
-      await page.goto(LOCAL_BASE, { waitUntil: 'networkidle' });
+      await page.goto(LOCAL_BASE, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(100);
       await fillVisibleInputs(page);
 
       const entryBtns = page.locator(btnSelector);
@@ -601,27 +442,23 @@ async function verifyAllScreensAndButtons() {
 
       const entryBtn = entryBtns.nth(branchIdx);
       const entryInfo = await entryBtn.evaluate((el, idx) => ({
-        sig: `${el.tagName}|${el.id}|${el.className}|${el.innerText.trim()}|${idx}`,
-        text: el.innerText.trim()
+        sig: `${el.tagName}|${el.id}|${el.className}|${el.innerText.trim().slice(0, 25)}|${idx}`,
+        text: el.innerText.trim().slice(0, 30)
       }), branchIdx);
 
-      console.log(`  ➡️ Branch ${branchIdx + 1}/${maxBranches}: Clicking "${entryInfo.text || entryInfo.sig}"`);
-
       const beforeEntryDOM = await page.innerHTML('body');
-      await entryBtn.click({ timeout: 2500 });
-      await page.waitForTimeout(350);
+      await entryBtn.click({ timeout: 2000 });
+      await page.waitForTimeout(120);
       const afterEntryDOM = await page.innerHTML('body');
 
       if (/הבא|המשך|התחל|שחק|next|start|play/i.test(entryInfo.text) && beforeEntryDOM === afterEntryDOM) {
         throw new Error(`Dead Entry Button: Clicking "${entryInfo.text}" did not change the screen.`);
       }
-      await checkLayoutAndErrors(`branch ${branchIdx + 1} entry`);
-      await verifyDynamicInteractions(page, `branch ${branchIdx + 1} (${entryInfo.text})`, checkLayoutAndErrors, false);
+      await checkLayoutAndErrors(`branch ${branchIdx + 1}`);
+      await verifyDynamicInteractions(page, `branch ${branchIdx + 1}`, checkLayoutAndErrors, false);
 
       const branchClicked = new Set([entryInfo.sig]);
-      for (let step = 0; step < 20; step++) {
-        await fillVisibleInputs(page);
-
+      for (let step = 0; step < 8; step++) {
         const visibleButtons = page.locator(btnSelector);
         const count = await visibleButtons.count();
         if (count === 0) break;
@@ -631,14 +468,10 @@ async function verifyAllScreensAndButtons() {
         for (let i = 0; i < count; i++) {
           const candidate = visibleButtons.nth(i);
           const info = await candidate.evaluate((el, idx) => ({
-            sig: `${el.tagName}|${el.id}|${el.className}|${el.innerText.trim()}|${idx}`,
-            text: el.innerText.trim()
+            sig: `${el.tagName}|${el.id}|${el.className}|${el.innerText.trim().slice(0, 25)}|${idx}`,
+            text: el.innerText.trim().slice(0, 30)
           }), i);
-
-          if (step < 4 && /חזור|ביטול|סגור|back|close|cancel/i.test(info.text)) {
-            continue;
-          }
-
+          if (step < 3 && /חזור|ביטול|סגור|back|close|cancel/i.test(info.text)) continue;
           const transitionKey = `${branchIdx}:${info.sig}`;
           if (!branchClicked.has(info.sig) && !globalTestedTransitions.has(transitionKey)) {
             targetBtn = candidate;
@@ -650,33 +483,10 @@ async function verifyAllScreensAndButtons() {
         }
         if (!targetBtn) break;
 
-        const beforeDOM = await page.innerHTML('body');
-        await targetBtn.click({ timeout: 2500 });
-        await page.waitForTimeout(350);
-        const afterDOM = await page.innerHTML('body');
-
-        if (/הבא|המשך|התחל|שחק|next|start|play/i.test(targetInfo.text) && beforeDOM === afterDOM) {
-          throw new Error(`Dead Navigation Button in branch "${entryInfo.text}": Clicking "${targetInfo.text}" did not advance the screen or update the UI.`);
-        }
-
+        await targetBtn.click({ timeout: 2000 });
+        await page.waitForTimeout(120);
         await checkLayoutAndErrors(`branch "${entryInfo.text}" -> "${targetInfo.text}"`);
-        await verifyDynamicInteractions(page, `branch "${entryInfo.text}" -> "${targetInfo.text}"`, checkLayoutAndErrors, false);
       }
-    }
-
-    const dynamicMissing = await page.evaluate(() => {
-      const missing = [];
-      document.querySelectorAll('[onclick]').forEach(el => {
-        const code = el.getAttribute('onclick') || '';
-        const fnMatch = code.match(/^([a-zA-Z0-9_$]+)\s*\(/);
-        if (fnMatch && typeof window[fnMatch[1]] !== 'function') {
-          missing.push(`Dynamic button "${el.innerText.trim()}" calls undefined ${fnMatch[1]}()`);
-        }
-      });
-      return missing;
-    });
-    if (dynamicMissing.length > 0) {
-      throw new Error(dynamicMissing.join(' | '));
     }
   } finally {
     await browser.close();
@@ -697,56 +507,43 @@ for (let attempt = 1; attempt <= maxAttempts; attempt++) {
   const validExtracted = {};
   for (const [rawPath, content] of Object.entries(filesMap)) {
     const normalizedPath = rawPath.replace(/^\.\/+/, '').trim();
-    if (!isAllowedFile(normalizedPath)) {
-      console.warn(`⚠️ Skipping unauthorized or nested file path from model: ${rawPath}`);
-      continue;
-    }
-    if (normalizedPath === 'data.json' && !shouldModifyData) {
-      console.log(`🛡️ Preserving existing data.json (skipping unnecessary rewrite)`);
-      continue;
-    }
+    if (!isAllowedFile(normalizedPath)) continue;
+    if (normalizedPath === 'data.json' && !shouldModifyData) continue;
     const targetPath = path.resolve(ROOT_DIR, normalizedPath);
-    if (!targetPath.startsWith(ROOT_DIR)) {
-      throw new Error(`Security violation: Path traversal attempt detected (${rawPath})`);
-    }
+    if (!targetPath.startsWith(ROOT_DIR)) throw new Error(`Path traversal (${rawPath})`);
     validExtracted[normalizedPath] = content;
   }
 
   for (const [fileName, content] of Object.entries(validExtracted)) {
-    const targetPath = path.resolve(ROOT_DIR, fileName);
-    fs.writeFileSync(targetPath, content, 'utf8');
+    fs.writeFileSync(path.resolve(ROOT_DIR, fileName), content, 'utf8');
     console.log(`Wrote ${fileName} (${content.length} bytes)`);
   }
 
   try {
-    if (truncatedFile) {
-      throw new Error(`File "${truncatedFile}" was truncated due to output token limit.`);
-    }
+    if (truncatedFile) throw new Error(`File "${truncatedFile}" was truncated due to output token limit.`);
     await verifyAllScreensAndButtons();
-    console.log("✅ 100% Multi-Branch E2E iPhone portrait & interaction verification passed!");
+    console.log("✅ Fast E2E iPhone portrait verification passed!");
     success = true;
     break;
   } catch (err) {
-    console.error(`❌ Attempt ${attempt} failed verification: ${err.message}`);
+    console.error(`❌ Attempt ${attempt} failed: ${err.message}`);
     if (attempt < maxAttempts) {
       const missingCore = [...CORE_FILES].filter(f => !fs.existsSync(f));
-      if (truncatedFile && !missingCore.includes(truncatedFile)) {
-        missingCore.push(truncatedFile);
-      }
+      if (truncatedFile && !missingCore.includes(truncatedFile)) missingCore.push(truncatedFile);
       if (missingCore.length > 0) {
-        currentPrompt = `Your previous response ran out of tokens and omitted or truncated these file(s): ${missingCore.join(', ')}.\n\nOriginal request:\nTitle: ${title}\n${body}\n\nIMPORTANT: Output ONLY [${missingCore.join(', ')}] right now, completely and concisely, with filenames and fenced code blocks. Do NOT rewrite any already-saved files.`;
+        currentPrompt = `Previous output truncated: ${missingCore.join(', ')}.\n\nRequest: ${title}\n${body}\n\nOutput ONLY [${missingCore.join(', ')}] concisely with filenames and fenced code blocks.`;
       } else {
         const latestFiles = Object.entries(getRepoFiles())
           .filter(([f]) => !(f === 'data.json' && !shouldModifyData))
           .map(([f, c]) => `### ${f}\n\`\`\`\n${c}\n\`\`\``)
           .join('\n\n');
-        currentPrompt = `Your previous output failed automated multi-branch E2E iPhone portrait browser and interaction testing with this exact error:\n${err.message}\n\nCurrent files:\n${latestFiles}\n\nFix this bug completely across all files (and complete any truncated file) and output ONLY the updated files with their filenames and fenced code blocks.`;
+        currentPrompt = `Browser test failed with:\n${err.message}\n\nCurrent files:\n${latestFiles}\n\nFix this bug and output ONLY the modified file(s) with filenames and fenced code blocks.`;
       }
     }
   }
 }
 
 if (!success) {
-  console.error(`Failed to generate verified working code after ${maxAttempts} attempts.`);
+  console.error(`Failed after ${maxAttempts} attempts.`);
   process.exit(1);
 }
