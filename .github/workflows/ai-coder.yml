@@ -32,8 +32,6 @@ jobs:
        !github.event.issue.pull_request &&
        (startsWith(github.event.comment.body, '/fix') || startsWith(github.event.comment.body, '/update')))
     runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright:v1.50.0-noble
     permissions:
       contents: write
       pull-requests: write
@@ -50,12 +48,32 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Verify Playwright Runtime (Zero-Install Fast Path)
+      - name: Setup Node.js
+        if: github.event_name != 'push'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cache Playwright
+        if: github.event_name != 'push'
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            /tmp/pw-env
+          key: ${{ runner.os }}-pw-fast-v3
+
+      - name: Setup Playwright (Fast Parallel Install)
         if: github.event_name != 'push'
         run: |
-          if ! node -e "require('playwright')" 2>/dev/null; then
-            npm install --no-save playwright@1.50.0
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
+            mkdir -p /tmp/pw-env
+            npm install --prefix /tmp/pw-env --no-save playwright && npx --prefix /tmp/pw-env playwright install chromium --with-deps
+          else
+            sudo apt-get update -qq && sudo apt-get install -y -qq libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 >/dev/null 2>&1 || true
           fi
+          ln -s /tmp/pw-env/node_modules ./node_modules
 
       - name: Fetch Issue & Follow-Up Details
         if: github.event_name != 'push'
