@@ -17,7 +17,21 @@
     <button class="refresh" aria-label="רענן כותרות">רענן כותרות</button>
   </header>
 
-  <div class="ticker"></div>
+  <div class="ticker" id="ticker">
+    <div class="ticker-track" id="ticker-track"></div>
+  </div>
+
+  <div class="toolbar" id="toolbar">
+    <div class="tabs" id="sort-tabs">
+      <button class="tab active" data-sort="swings">🔥 הדרמות של היום</button>
+      <button class="tab" data-sort="volume">💰 הכסף הגדול</button>
+      <button class="tab" data-sort="tossups">⚖️ צמוד ביותר</button>
+    </div>
+    <div class="chips" id="category-chips"></div>
+    <div class="search-wrap">
+      <input type="search" id="search" placeholder="חפש כותרת או נושא...">
+    </div>
+  </div>
 
   <main class="container">
     <section class="hero" id="hero"></section>
