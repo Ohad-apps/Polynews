@@ -6,7 +6,7 @@
   <title>פולי-ניוז | חדשות השווקים החכמים</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -28,6 +28,7 @@
       <button class="tab" data-sort="tossups">⚖️ צמוד ביותר</button>
     </div>
     <div class="chips" id="category-chips"></div>
+    <div class="chips" id="bookmark-chips"></div>
     <div class="search-wrap">
       <input type="search" id="search" placeholder="חפש כותרת או נושא...">
     </div>
@@ -37,6 +38,34 @@
     <section class="hero" id="hero"></section>
     <ul class="feed" id="feed"></ul>
   </main>
+
+  <div id="story-view" class="story-view">
+    <div class="story-header">
+      <button class="story-back">→ חזרה לחדשות</button>
+      <button class="story-share">📤 שתף מבזק</button>
+    </div>
+    <div class="story-scroll">
+      <div class="story-hero" id="story-hero"></div>
+      <div class="story-meta" id="story-meta"></div>
+      <h2 class="story-headline" id="story-headline"></h2>
+      <p class="story-english ltr" id="story-english"></p>
+      <section class="story-section">
+        <h3>מה קורה כאן? (ניתוח השוק)</h3>
+        <p id="story-analysis"></p>
+      </section>
+      <section class="story-section">
+        <h3>פרטי האירוע ותנאי הכרעה</h3>
+        <div id="story-description"></div>
+        <button class="story-toggle-desc" id="story-toggle-desc">הצג במקור (אנגלית)</button>
+      </section>
+      <div class="story-odds" id="story-odds"></div>
+      <div class="story-metrics" id="story-metrics"></div>
+      <div class="story-actions">
+        <button class="story-btn story-bookmark" id="story-bookmark">⭐ שמור למעקב</button>
+        <a class="story-btn story-open" id="story-open" target="_blank">🔗 פתח ב-Polymarket</a>
+      </div>
+    </div>
+  </div>
 
   <script src="app.js" defer></script>
 </body>
