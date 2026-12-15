@@ -86,15 +86,18 @@ ${contextStr || '(Clean slate — build completely from scratch)'}
 CRITICAL OUTPUT & SPEED RULES:
 1. OUTPUT COMPLETE MODIFIED FILES ONLY: If a file (e.g., index.html or style.css) does NOT need changes, DO NOT output it. For every file you DO output, write the COMPLETE, FULL file content — NEVER use placeholders like "/* rest of CSS */" or "// existing code".
 2. ROOT DIRECTORY ONLY (NO subfolders): Core files are "index.html", "style.css", and "app.js". Use relative paths ONLY (href="style.css", src="app.js" — NEVER leading "/").
-3. CONCISE, CLEAN CODE: Write tight, modular, zero-bloat code (~10-16KB total, no long comments) so generation completes rapidly without truncation.
-4. Format each changed file with its exact filename followed by a fenced code block (or <file path="filename">...</file>).
+3. CONCISE, CLEAN CODE: Write tight, modular, zero-bloat code (no long comments) so generation completes rapidly without truncation.
+4. OUTPUT FORMAT: Wrap every file in XML tags like this (no markdown fences needed inside):
+<file path="app.js">
+// full file content here
+</file>
 ${dataInstruction}
-5. "index.html": Semantic HTML5 matching issue language (dir="rtl" lang="he" for Hebrew), clean Google Fonts ("Rubik"), style.css + app.js (defer), initial landing view visible immediately (display: flex/block, opacity: 1).
+5. "index.html": Semantic HTML5 matching issue language (dir="rtl" lang="he" for Hebrew), clean Google Fonts ("Rubik"), style.css + app.js (defer), initial landing view/button visible immediately (display: flex/block, opacity: 1).
 6. "style.css": Dark mobile-first portrait UI (100dvh, zero horizontal overflow, pointer-events: none on overlay wrappers with pointer-events: auto on buttons, display: none on hidden modals).
 7. "app.js": Non-blocking requestAnimationFrame/async logic, initialize all state objects before loop, support PointerEvents & TouchEvents, zero dead buttons, never use alert()/confirm()/prompt().
 8. STRING SAFETY: Use backticks (\`...\`) for multi-word/localized strings in JS.`;
 
-const candidateModels = isFastMode
+const primaryModels = isFastMode
   ? [
       "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
       "minimaxai/minimax-m3.1-flash",
@@ -108,13 +111,12 @@ const candidateModels = isFastMode
       "z-ai/glm-5.3-flash"
     ];
 
-console.log("Candidate models:", candidateModels.join(", "));
-
 function extractFilesFromOutput(rawText) {
   const cleaned = rawText.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   const files = {};
   const fence = '`' + '`' + '`';
 
+  // 1. Primary XML tag extraction (<file path="...">...</file>)
   const xmlRegex = /<file\s+path=["']([^"']+)["']\s*>([\s\S]*?)<\/file>/gi;
   let match;
   while ((match = xmlRegex.exec(cleaned)) !== null) {
@@ -122,8 +124,21 @@ function extractFilesFromOutput(rawText) {
     const content = match[2].replace(/^```[a-z]*\s*/i, "").replace(/```\s*$/i, "").trim();
     if (content) files[fp] = content;
   }
+
+  // Detect unclosed <file path="..."> truncation
+  const openTagMatches = [...cleaned.matchAll(/<file\s+path=["']([^"']+)["']\s*>/gi)];
+  if (openTagMatches.length > 0) {
+    const lastOpen = openTagMatches[openTagMatches.length - 1];
+    const lastFp = lastOpen[1].trim();
+    const afterLastOpen = cleaned.slice(lastOpen.index);
+    if (!afterLastOpen.includes('</file>')) {
+      console.log(`⚠️ Truncated <file> tag detected for ${lastFp}`);
+      files.__truncatedFile = lastFp;
+    }
+  }
   if (Object.keys(files).length > 0) return files;
 
+  // 2. Fallback: Named fenced code blocks
   const namedBlockRegex = /(?:^|\n)[^\n`]*?\b([a-zA-Z0-9_./-]+\.(?:html|css|js|mjs|json|svg))\b[^\n`]*\n+```[a-zA-Z]*\s*\n([\s\S]*?)```/gi;
   while ((match = namedBlockRegex.exec(cleaned)) !== null) {
     const fp = match[1].trim();
@@ -149,6 +164,7 @@ function extractFilesFromOutput(rawText) {
   }
   if (Object.keys(files).length > 0 || files.__truncatedFile) return files;
 
+  // 3. Fallback: Generic language blocks
   const langMap = { html: 'index.html', css: 'style.css', js: 'app.js', javascript: 'app.js', json: 'data.json', svg: 'graphic.svg' };
   const genericBlockRegex = /```(html|css|javascript|js|json|svg)\s*\n([\s\S]*?)```/gi;
   while ((match = genericBlockRegex.exec(cleaned)) !== null) {
@@ -162,10 +178,10 @@ function extractFilesFromOutput(rawText) {
   throw new Error(`Could not extract files (len=${cleaned.length}). Preview: ${cleaned.slice(0, 150).replace(/\n/g, ' ')}`);
 }
 
-async function generateFiles(promptText) {
-  const idleMs = isFastMode ? 18000 : 25000;
-  for (const model of candidateModels) {
-    console.log(`\n🚀 Trying model: ${model}...`);
+async function generateFiles(promptText, modelsOrder) {
+  const idleMs = isFastMode ? 25000 : 40000;
+  for (const model of modelsOrder) {
+    console.log(`\n🚀 Trying model: ${model} (max_tokens=32768)...`);
     const controller = new AbortController();
     let idleTimer = setTimeout(() => controller.abort(new Error(`Stalled for ${idleMs / 1000}s`)), idleMs);
     const resetIdleTimer = () => {
@@ -185,7 +201,7 @@ async function generateFiles(promptText) {
           model,
           messages: [{ role: "user", content: promptText }],
           temperature: 0.2,
-          max_tokens: shouldModifyData ? 20480 : 12288,
+          max_tokens: 32768,
           stream: true
         })
       });
@@ -230,7 +246,7 @@ async function generateFiles(promptText) {
               }
               fullContent += delta.content;
               charCount += delta.content.length;
-              if (charCount % 4000 < delta.content.length) {
+              if (charCount % 5000 < delta.content.length) {
                 console.log(`   ...${charCount} chars generated`);
               }
             }
@@ -402,18 +418,29 @@ async function verifyAllScreensAndButtons() {
     await page.goto(LOCAL_BASE, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(200);
 
+    // Smart Blank Screen Check: A dark screen with a working Start/Play button or canvas IS valid!
     const screenHealth = await page.evaluate(() => {
       const textLen = (document.body.innerText || '').trim().length;
+      const interactiveControls = [...document.querySelectorAll('button, [role="button"], a[href], input, select, canvas')].filter(el => {
+        const style = window.getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        return style.display !== 'none' && style.visibility !== 'hidden' && parseFloat(style.opacity) > 0.05 && rect.width > 16 && rect.height > 16;
+      });
       const visibleElements = [...document.querySelectorAll('body *')].filter(el => {
         const style = window.getComputedStyle(el);
         const rect = el.getBoundingClientRect();
         return style.display !== 'none' && style.visibility !== 'hidden' && parseFloat(style.opacity) > 0.05 && rect.width > 10 && rect.height > 10;
       });
-      return { textLen, visibleCount: visibleElements.length };
+      return {
+        textLen,
+        interactiveCount: interactiveControls.length,
+        visibleCount: visibleElements.length
+      };
     });
 
-    if (screenHealth.textLen < 5 && screenHealth.visibleCount < 2) {
-      throw new Error(`Blank Screen Bug: Initial page has no visible UI (visibleCount=${screenHealth.visibleCount}).`);
+    const hasValidStartScreen = screenHealth.interactiveCount >= 1 || (screenHealth.textLen >= 3 && screenHealth.visibleCount >= 1);
+    if (!hasValidStartScreen) {
+      throw new Error(`Blank Screen Bug: Initial page has zero visible controls, text, or canvas (interactive=${screenHealth.interactiveCount}, visible=${screenHealth.visibleCount}). Ensure at least a Start button or initial UI has display: flex/block and opacity: 1.`);
     }
 
     const checkLayoutAndErrors = async (contextLabel) => {
@@ -428,7 +455,7 @@ async function verifyAllScreensAndButtons() {
     const btnSelector = 'button:visible:not([disabled]), [role="button"]:visible:not([aria-disabled="true"]), .mode-card:visible, .card:visible, [data-card]:visible';
     const initialCount = await page.locator(btnSelector).count();
     const maxBranches = Math.min(initialCount, 6);
-    console.log(`🔍 Detected ${initialCount} controls. Testing ${maxBranches} branches...`);
+    console.log(`🔍 Detected ${initialCount} controls (interactive=${screenHealth.interactiveCount}). Testing ${maxBranches} branches...`);
 
     const globalTestedTransitions = new Set();
     for (let branchIdx = 0; branchIdx < maxBranches; branchIdx++) {
@@ -499,7 +526,11 @@ const maxAttempts = isFastMode ? 2 : 3;
 
 for (let attempt = 1; attempt <= maxAttempts; attempt++) {
   console.log(`\n--- Attempt ${attempt} of ${maxAttempts} ---`);
-  const filesMap = await generateFiles(currentPrompt);
+  const modelsOrder = attempt === 1
+    ? primaryModels
+    : [...primaryModels.slice(1), primaryModels[0]];
+
+  const filesMap = await generateFiles(currentPrompt, modelsOrder);
   const truncatedFile = filesMap.__truncatedFile || null;
   delete filesMap.__truncatedFile;
 
@@ -515,7 +546,7 @@ for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 
   for (const [fileName, content] of Object.entries(validExtracted)) {
     const targetPath = path.resolve(ROOT_DIR, fileName);
-    if (CORE_FILES.has(fileName) && content.length < 250 && fs.existsSync(targetPath)) {
+    if (CORE_FILES.has(fileName) && content.length < 600 && fs.existsSync(targetPath)) {
       console.warn(`⚠️ Ignoring stub/placeholder output for ${fileName} (${content.length} bytes)`);
       continue;
     }
@@ -535,13 +566,13 @@ for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const missingCore = [...CORE_FILES].filter(f => !fs.existsSync(f));
       if (truncatedFile && !missingCore.includes(truncatedFile)) missingCore.push(truncatedFile);
       if (missingCore.length > 0) {
-        currentPrompt = `Previous output truncated: ${missingCore.join(', ')}.\n\nRequest: ${title}\n${body}\n\nOutput ONLY [${missingCore.join(', ')}] completely and concisely with filenames and fenced code blocks.`;
+        currentPrompt = `Previous output truncated: ${missingCore.join(', ')}.\n\nRequest: ${title}\n${body}\n\nOutput ONLY [${missingCore.join(', ')}] completely inside <file path="filename">...</file> tags.`;
       } else {
         const latestFiles = Object.entries(getRepoFiles())
           .filter(([f]) => !(f === 'data.json' && !shouldModifyData))
-          .map(([f, c]) => `### ${f}\n\`\`\`\n${c}\n\`\`\``)
+          .map(([f, c]) => `<file path="${f}">\n${c}\n</file>`)
           .join('\n\n');
-        currentPrompt = `Browser test failed with:\n${err.message}\n\nCurrent files:\n${latestFiles}\n\nFix this bug and output the COMPLETE, FULL content (never placeholders or comments like "rest of code") of ONLY the file(s) you modified.`;
+        currentPrompt = `Browser test failed with:\n${err.message}\n\nCurrent files:\n${latestFiles}\n\nFix this bug and output the COMPLETE, FULL content (never placeholders or comments like "rest of code") of ONLY the file(s) you modified inside <file path="filename">...</file> tags.`;
       }
     }
   }
