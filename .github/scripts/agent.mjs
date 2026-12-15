@@ -45,7 +45,6 @@ if (isScratchBuild && fs.existsSync('data.json') && !shouldModifyData) {
   console.log('🧹 Scratch build detected: Reset legacy data.json to {}');
 }
 
-const dataExists = fs.existsSync('data.json');
 console.log(`⚡ Speed mode: ${isFastMode ? 'FAST' : 'STANDARD'} | 🏗️ Build mode: ${isScratchBuild ? 'SCRATCH' : 'INCREMENTAL'} \vert{} 📊 Data: ${shouldModifyData ? 'EDIT' : 'NO_DATA_JSON'}`);
 
 function getRepoFiles(dir = '.', fileList = {}) {
@@ -85,7 +84,7 @@ Current repository files:
 ${contextStr || '(Clean slate — build completely from scratch)'}
 
 CRITICAL OUTPUT & SPEED RULES:
-1. OUTPUT ONLY MODIFIED FILES: If a file (e.g., index.html or style.css) does NOT need changes, DO NOT output it! Only output files that were created or changed.
+1. OUTPUT COMPLETE MODIFIED FILES ONLY: If a file (e.g., index.html or style.css) does NOT need changes, DO NOT output it. For every file you DO output, write the COMPLETE, FULL file content — NEVER use placeholders like "/* rest of CSS */" or "// existing code".
 2. ROOT DIRECTORY ONLY (NO subfolders): Core files are "index.html", "style.css", and "app.js". Use relative paths ONLY (href="style.css", src="app.js" — NEVER leading "/").
 3. CONCISE, CLEAN CODE: Write tight, modular, zero-bloat code (~10-16KB total, no long comments) so generation completes rapidly without truncation.
 4. Format each changed file with its exact filename followed by a fenced code block (or <file path="filename">...</file>).
@@ -515,7 +514,12 @@ for (let attempt = 1; attempt <= maxAttempts; attempt++) {
   }
 
   for (const [fileName, content] of Object.entries(validExtracted)) {
-    fs.writeFileSync(path.resolve(ROOT_DIR, fileName), content, 'utf8');
+    const targetPath = path.resolve(ROOT_DIR, fileName);
+    if (CORE_FILES.has(fileName) && content.length < 250 && fs.existsSync(targetPath)) {
+      console.warn(`⚠️ Ignoring stub/placeholder output for ${fileName} (${content.length} bytes)`);
+      continue;
+    }
+    fs.writeFileSync(targetPath, content, 'utf8');
     console.log(`Wrote ${fileName} (${content.length} bytes)`);
   }
 
@@ -531,13 +535,13 @@ for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const missingCore = [...CORE_FILES].filter(f => !fs.existsSync(f));
       if (truncatedFile && !missingCore.includes(truncatedFile)) missingCore.push(truncatedFile);
       if (missingCore.length > 0) {
-        currentPrompt = `Previous output truncated: ${missingCore.join(', ')}.\n\nRequest: ${title}\n${body}\n\nOutput ONLY [${missingCore.join(', ')}] concisely with filenames and fenced code blocks.`;
+        currentPrompt = `Previous output truncated: ${missingCore.join(', ')}.\n\nRequest: ${title}\n${body}\n\nOutput ONLY [${missingCore.join(', ')}] completely and concisely with filenames and fenced code blocks.`;
       } else {
         const latestFiles = Object.entries(getRepoFiles())
           .filter(([f]) => !(f === 'data.json' && !shouldModifyData))
           .map(([f, c]) => `### ${f}\n\`\`\`\n${c}\n\`\`\``)
           .join('\n\n');
-        currentPrompt = `Browser test failed with:\n${err.message}\n\nCurrent files:\n${latestFiles}\n\nFix this bug and output ONLY the modified file(s) with filenames and fenced code blocks.`;
+        currentPrompt = `Browser test failed with:\n${err.message}\n\nCurrent files:\n${latestFiles}\n\nFix this bug and output the COMPLETE, FULL content (never placeholders or comments like "rest of code") of ONLY the file(s) you modified.`;
       }
     }
   }
